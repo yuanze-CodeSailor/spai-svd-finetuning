@@ -35,14 +35,14 @@ def validate(
     model,
     criterion,
     logger: Optional[logging.Logger] = None,
-    neptune_run=None,
+    neptune_run=None,  # Placeholder, kept for interface consistency with SPAI
     verbose: bool = True,
     return_predictions: bool = False
 ) -> Tuple[float, float, float, float, Optional[Dict[int, Tuple[float, Optional[AttentionMask]]]]]:
     """
     Validation process consistent with SPAI, can return prediction scores and attention heatmap paths.
     """
-    del neptune_run  # Placeholder, keep interface consistent
+    # neptune_run parameter kept for interface consistency but not used
 
     model.eval()
     criterion.eval()

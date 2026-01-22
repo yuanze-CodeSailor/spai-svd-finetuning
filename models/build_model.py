@@ -19,10 +19,13 @@ if str(parent_dir) not in sys.path:
     sys.path.insert(0, str(parent_dir))
 
 from typing import Optional, Union
+import logging
 import torch
 from torch import nn
 from torchvision import transforms
 from timm.data import IMAGENET_DEFAULT_MEAN, IMAGENET_DEFAULT_STD
+
+logger = logging.getLogger(__name__)
 
 from models import filters
 from models.svd_backbone import CLIPBackboneWithSVD, CLIP_MEAN, CLIP_STD
@@ -64,8 +67,7 @@ def build_fusion_model(
     # If config embed_dim doesn't match CLIP, need to adjust
     if hasattr(config, 'MODEL') and hasattr(config.MODEL, 'VIT'):
         if config.MODEL.VIT.EMBED_DIM != embed_dim:
-            print(f"Warning: Config embed_dim ({config.MODEL.VIT.EMBED_DIM}) != CLIP embed_dim ({embed_dim})")
-            print(f"Using CLIP embed_dim: {embed_dim}")
+            logger.warning(f"Config embed_dim ({config.MODEL.VIT.EMBED_DIM}) != CLIP embed_dim ({embed_dim}), using CLIP embed_dim: {embed_dim}")
     
     vit = CLIPBackboneWithSVD(
         clip_model=clip_model,
@@ -88,10 +90,10 @@ def build_fusion_model(
     intermediate_layers = config.MODEL.VIT.INTERMEDIATE_LAYERS
     if clip_model == "ViT-B/16" and len(intermediate_layers) > 12:
         intermediate_layers = list(range(12))
-        print(f"Warning: CLIP ViT-B/16 only has 12 layers, using {intermediate_layers}")
+        logger.warning(f"CLIP ViT-B/16 only has 12 layers, using {intermediate_layers}")
     elif clip_model == "ViT-L/14" and len(intermediate_layers) > 24:
         intermediate_layers = list(range(24))
-        print(f"Warning: CLIP ViT-L/14 only has 24 layers, using {intermediate_layers}")
+        logger.warning(f"CLIP ViT-L/14 only has 24 layers, using {intermediate_layers}")
     
     fre = FrequencyRestorationEstimator(
         features_num=len(intermediate_layers),
@@ -200,7 +202,7 @@ def load_pretrained_weights(
     
     # Then load SPAI weights (will overwrite backbone, but preserve SVD structure)
     if spai_checkpoint is not None:
-        print(f"Loading SPAI pretrained weights from {spai_checkpoint}")
+        logger.info(f"Loading SPAI pretrained weights from {spai_checkpoint}")
         checkpoint = torch.load(spai_checkpoint, map_location='cpu', weights_only=False)
         
         if 'model' in checkpoint:
@@ -227,5 +229,5 @@ def load_pretrained_weights(
         
         model_dict.update(pretrained_dict)
         model.load_state_dict(model_dict, strict=strict)
-        print(f"Loaded {len(pretrained_dict)} parameters from SPAI checkpoint")
+        logger.info(f"Loaded {len(pretrained_dict)} parameters from SPAI checkpoint")
 

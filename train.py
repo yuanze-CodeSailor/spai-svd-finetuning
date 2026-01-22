@@ -27,7 +27,7 @@ from models.losses import build_loss
 
 def train_one_epoch(model, train_loader, criterion, optimizer, scheduler, epoch, device, logger, writer, step, config=None, print_freq=10):
     """Train for one epoch"""
-    model.eval()
+    model.train()  # Fixed: Changed from model.eval() to model.train() for proper training
     criterion.train()
     
     loss_meter = AverageMeter()
@@ -54,8 +54,12 @@ def train_one_epoch(model, train_loader, criterion, optimizer, scheduler, epoch,
             output = model(images, feature_extraction_batch)
         else:
             if images.size(dim=1) > 1:
-                predictions = [model(images[:, i]) for i in range(images.size(dim=1))]
-                predictions = torch.stack(predictions, dim=1)
+                # Optimized: process all views in batch instead of loop
+                batch_size = images.size(0)
+                num_views = images.size(1)
+                images_reshaped = images.view(batch_size * num_views, *images.shape[2:])
+                predictions = model(images_reshaped)
+                predictions = predictions.view(batch_size, num_views, -1)
                 output = predictions.mean(dim=1)
             else:
                 images = images.squeeze(dim=1)
@@ -66,9 +70,9 @@ def train_one_epoch(model, train_loader, criterion, optimizer, scheduler, epoch,
         # Backward pass
         loss.backward()
         
-
-        # if config is not None and hasattr(config, 'TRAIN') and hasattr(config.TRAIN, 'CLIP_GRAD') and config.TRAIN.CLIP_GRAD:
-        #     torch.nn.utils.clip_grad_norm_(model.parameters(), config.TRAIN.CLIP_GRAD)
+        # Gradient clipping for training stability
+        if config is not None and hasattr(config, 'TRAIN') and hasattr(config.TRAIN, 'CLIP_GRAD') and config.TRAIN.CLIP_GRAD:
+            torch.nn.utils.clip_grad_norm_(model.parameters(), config.TRAIN.CLIP_GRAD)
         
         optimizer.step()
         
@@ -238,19 +242,6 @@ def main():
     
     # Optimizer - only optimize trainable parameters
     trainable_params = [p for p in model.parameters() if p.requires_grad]
-    # optimizer = optim.Adam(
-    #     trainable_params,
-    #     lr=learning_rate,
-    #     betas=(0.9, 0.999),
-    #     eps=1e-8,
-    #     weight_decay=weight_decay,
-    #     amsgrad=False
-    # )
-    # scheduler = optim.lr_scheduler.CosineAnnealingLR(
-    #     optimizer,
-    #     T_max=num_epochs,
-    #     eta_min=learning_rate * 0.01
-    # )
     optimizer = torch.optim.SGD(
         trainable_params,
         lr=0.0005,  # Direct ×100! SGD can handle large learning rates
@@ -270,8 +261,6 @@ def main():
         ],
         milestones=[warmup_steps]
     )
-    # Learning rate scheduler
-
     
     # ========== Training Loop ==========
     logger.info("Starting training...")

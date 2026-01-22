@@ -8,10 +8,13 @@ Combines Effort's SVD method with SPAI's CLIPBackbone
 """
 
 import math
+import logging
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import clip
+
+logger = logging.getLogger(__name__)
 
 
 CLIP_MEAN: tuple[float, ...] = (0.48145466, 0.4578275, 0.40821073)
@@ -73,14 +76,15 @@ class SVDResidualLinear(nn.Module):
             S = self.S_residual.to(device=device, dtype=dtype)
             V = self.V_residual.to(device=device, dtype=dtype)
             if not torch.isfinite(S).all():
-                print(f"    S_residual contains:")
-                print(f"      inf  = {torch.isinf(S).any().item()}")
-                print(f"      -inf = {(S == -float('inf')).any().item()}")
-                print(f"      nan  = {torch.isnan(S).any().item()}")
-                print(f"      max  = {S.max().item():.2e}")
-                print(f"      min  = {S.min().item():.2e}")
-                print(f"      first 10 values: {S.flatten()[:10].cpu().tolist()}")
-                print(f"    Layer: {self}\n")
+                logger.warning(
+                    f"S_residual contains non-finite values in layer {self}:\n"
+                    f"  inf  = {torch.isinf(S).any().item()}\n"
+                    f"  -inf = {(S == -float('inf')).any().item()}\n"
+                    f"  nan  = {torch.isnan(S).any().item()}\n"
+                    f"  max  = {S.max().item():.2e}\n"
+                    f"  min  = {S.min().item():.2e}\n"
+                    f"  first 10 values: {S.flatten()[:10].cpu().tolist()}"
+                )
             # Efficient reconstruction: avoid torch.diag allocating large matrix
             residual_weight = torch.einsum('ij,j,jk->ik', U, S, V)  # 3-5x faster than diag
             # residual_weight = (U @ torch.diag_embed(S) @ V)  # Alternative, old approach
@@ -267,7 +271,7 @@ class CLIPBackboneWithSVD(nn.Module):
         if self._svd_applied or not self.use_svd:
             return
 
-        print(f"Applying SVD to CLIP backbone with rank={svd_rank}")
+        logger.info(f"Applying SVD to CLIP backbone with rank={svd_rank}")
         target_dtype = None
         if torch.cuda.is_available() and str(device).startswith("cuda"):
             target_dtype = torch.float16
@@ -275,7 +279,7 @@ class CLIPBackboneWithSVD(nn.Module):
 
         num_param = sum(p.numel() for p in self.clip.visual.parameters() if p.requires_grad)
         num_total_param = sum(p.numel() for p in self.clip.visual.parameters())
-        print(f'CLIP Backbone - Total parameters: {num_total_param:,}, Trainable parameters: {num_param:,} ({num_param/num_total_param*100:.2f}%)')
+        logger.info(f'CLIP Backbone - Total parameters: {num_total_param:,}, Trainable parameters: {num_param:,} ({num_param/num_total_param*100:.2f}%)')
         self._svd_applied = True
 
     def apply_svd(self, svd_rank: int | None = None, device: str = "cpu") -> None:
@@ -286,7 +290,7 @@ class CLIPBackboneWithSVD(nn.Module):
 
     def load_pretrained_effort(self, checkpoint_path: str):
         """Load Effort pretrained weights"""
-        print(f"Loading Effort pretrained weights from {checkpoint_path}")
+        logger.info(f"Loading Effort pretrained weights from {checkpoint_path}")
         checkpoint = torch.load(checkpoint_path, map_location='cpu', weights_only=False)
         
         # Effort的checkpoint可能包含'model'键
@@ -308,5 +312,5 @@ class CLIPBackboneWithSVD(nn.Module):
         
         model_dict.update(pretrained_dict)
         self.clip.visual.load_state_dict(model_dict, strict=False)
-        print(f"Loaded {len(pretrained_dict)} parameters from Effort checkpoint")
+        logger.info(f"Loaded {len(pretrained_dict)} parameters from Effort checkpoint")
 
